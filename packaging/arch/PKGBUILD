@@ -10,8 +10,7 @@ depends=('kennyde' 'python-gobject' 'gtk3')
 optdepends=('asusctl: Aura lighting and performance profiles (Fn+F4, Fn+F5)'
             'rog-control-center: opened by the ROG key and the GPU tray')
 makedepends=('git')
-_repo=/data/GitHub/kennyde-rog
-source=("kennyde-rog::git+file://${_repo}#branch=main")
+source=("kennyde-rog::git+https://github.com/kennydesktop/kennyde-rog.git#branch=main")
 sha256sums=('SKIP')
 
 pkgver() {
