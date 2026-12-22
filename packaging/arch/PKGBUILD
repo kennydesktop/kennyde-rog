@@ -1,0 +1,25 @@
+# Maintainer: Jeff Peterson (snekiepete)
+pkgname=kennyde-rog
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="KennyDE extras for ASUS ROG laptops: GPU tray, ROG key bindings"
+arch=('any')
+url="https://github.com/kennydesktop/kennyde-rog"
+license=('GPL-3.0-or-later')
+depends=('kennyde' 'python-gobject' 'gtk3')
+optdepends=('asusctl: Aura lighting and performance profiles (Fn+F4, Fn+F5)'
+            'rog-control-center: opened by the ROG key and the GPU tray')
+makedepends=('git')
+_repo=/data/GitHub/kennyde-rog
+source=("kennyde-rog::git+file://${_repo}#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd kennyde-rog
+  printf "0.1.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+package() {
+  cd kennyde-rog
+  make DESTDIR="$pkgdir" PREFIX=/usr install
+}

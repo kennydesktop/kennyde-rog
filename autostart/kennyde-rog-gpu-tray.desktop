@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=KennyDE GPU Tray
+Comment=dGPU power state and performance profile in the tray; click for ROG Control Center (kennyde-rog)
+Exec=@BINDIR@/kenny-gpu-tray
+OnlyShowIn=KennyDE;

@@ -1,0 +1,15 @@
+<!-- KennyDE ROG key bindings for Openbox: the ROG key (ROG Control Center), Fn+F4 (Aura lighting),
+     Fn+F5 (performance profile). Merge into ~/.config/openbox/rc.xml with:
+       kennyde-keybinds /usr/share/kennyde-rog/kennyde-rog-keybinds.xml
+     @BINDIR@ = where kenny-fnkey is. -->
+<keyboard>
+    <keybind key="XF86Launch1">
+      <action name="Execute"><command>rog-control-center</command></action>
+    </keybind>
+    <keybind key="XF86Launch3">
+      <action name="Execute"><command>@BINDIR@/kenny-fnkey aura</command></action>
+    </keybind>
+    <keybind key="XF86Launch4">
+      <action name="Execute"><command>@BINDIR@/kenny-fnkey profile</command></action>
+    </keybind>
+</keyboard>

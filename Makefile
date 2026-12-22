@@ -1,0 +1,19 @@
+PREFIX  ?= /usr
+BINDIR  ?= $(PREFIX)/bin
+DATADIR ?= $(PREFIX)/share/kennyde-rog
+SYSCONFDIR ?= /etc
+DESTDIR ?=
+
+all:
+
+install:
+	install -Dm755 bin/kenny-gpu-tray $(DESTDIR)$(BINDIR)/kenny-gpu-tray
+	install -Dm644 openbox/kennyde-rog-keybinds.xml $(DESTDIR)$(DATADIR)/kennyde-rog-keybinds.xml
+	install -Dm644 autostart/kennyde-rog-gpu-tray.desktop $(DESTDIR)$(SYSCONFDIR)/xdg/autostart/kennyde-rog-gpu-tray.desktop
+	sed -i 's|@BINDIR@|$(BINDIR)|g' $(DESTDIR)$(SYSCONFDIR)/xdg/autostart/kennyde-rog-gpu-tray.desktop
+
+uninstall:
+	rm -f $(DESTDIR)$(BINDIR)/kenny-gpu-tray $(DESTDIR)$(SYSCONFDIR)/xdg/autostart/kennyde-rog-gpu-tray.desktop
+	rm -rf $(DESTDIR)$(DATADIR)
+
+.PHONY: all install uninstall
