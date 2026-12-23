@@ -1,0 +1,9 @@
+#!/bin/sh
+# kennyde-rog-firstrun: on a user's first KennyDE login on a ROG laptop, add the ROG keys
+# (ROG key, Fn+F4 Aura, Fn+F5 profile) to their Openbox config, once. Keys they've bound
+# themselves are left alone. Started by /etc/xdg/autostart/kennyde-rog-keybinds.desktop.
+# License: GPL-3.0-or-later
+MARK="${XDG_CONFIG_HOME:-$HOME/.config}/kennyde/rog-keybinds-added"
+[ -e "$MARK" ] && exit 0
+kennyde-keybinds /usr/share/kennyde-rog/kennyde-rog-keybinds.xml || exit 1
+mkdir -p "${MARK%/*}" && touch "$MARK"

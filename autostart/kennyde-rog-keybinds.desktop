@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=KennyDE ROG keys (first login)
+Comment=Adds the ROG key, Fn+F4 and Fn+F5 to your Openbox keys, once (kennyde-rog)
+Exec=@BINDIR@/kennyde-rog-firstrun
+OnlyShowIn=KennyDE;
+X-GNOME-Autostart-Phase=Applications

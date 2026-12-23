@@ -14,6 +14,8 @@ Extras for [KennyDE](https://github.com/kennydesktop/kennyde) on ASUS ROG laptop
   kennyde-keybinds /usr/share/kennyde-rog/kennyde-rog-keybinds.xml
   ```
 
+  This happens by itself on each user's first KennyDE login (`kennyde-rog-firstrun`).
+
 Install: `make install`, or `packaging/arch/PKGBUILD` on Arch. Needs `kennyde`;
 `asusctl` and `rog-control-center` are optional.
 
