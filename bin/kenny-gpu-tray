@@ -70,12 +70,29 @@ def find_gpu():
 
 
 def gpu_name(d):
-    """Short name, e.g. "RTX 4080" (lspci says "GeForce RTX 4080 Max-Q / Mobile")."""
+    """Short name, e.g. "RTX 4080", from pci.ids ("AD104M [GeForce RTX 4080 Max-Q / Mobile]").
+    Never lspci: reading the card's PCI config space wakes it."""
     try:
-        out = subprocess.run(["lspci", "-s", os.path.basename(d)[5:]], capture_output=True, text=True).stdout
-    except Exception:
-        out = ""
-    m = re.search(r"\b((?:RTX|GTX|MX)\s?A?\d{3,4}(?:\s?Ti)?(?:\s?SUPER)?)", out)
+        dev = open(os.path.join(d, "device")).read().strip()[2:].lower()
+    except OSError:
+        dev = ""
+    text = ""
+    for path in ("/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids"):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                in_nv = False
+                for line in fh:
+                    if not line.startswith("\t"):
+                        if in_nv:
+                            break
+                        in_nv = line.startswith("10de")
+                    elif in_nv and not line.startswith("\t\t") and line[1:5].lower() == dev:
+                        text = line[5:].strip()
+                        break
+            break
+        except OSError:
+            continue
+    m = re.search(r"\b((?:RTX|GTX|MX)\s?A?\d{3,4}(?:\s?Ti)?(?:\s?SUPER)?)", text)
     return m.group(1) if m else "NVIDIA GPU"
 
 
