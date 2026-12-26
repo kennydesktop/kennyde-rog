@@ -8,8 +8,11 @@ rog-control-center-gpu-active while the GPU is awake, -gpu-sleeping while it is 
 status in /sys, which never wakes the card (nvidia-smi does). The hover label is just the GPU
 and its state, e.g. "RTX 4080: Active".
 
-Left click opens ROG Control Center. Right click: a menu with ROG Control Center, what's using the
-GPU, and Quit. One copy at a time; re-registers when the tray comes back after a dock restart.
+Two tray icons when the icon theme draws them: the GPU (kenny-gpu-nvidia / -intel / -off) and the
+performance profile (kenny-profile-quiet / -balanced / -performance); otherwise the one combined
+icon above. ~/.config/kennyde/gpu-tray.conf with "icons = one" keeps the combined icon.
+Left click: the GPU icon opens ROG Control Center, the profile icon moves to the next profile (like
+Fn+F5). Right click: a menu with ROG Control Center, the next profile, the current state, and Quit. One copy at a time; re-registers when the tray comes back after a dock restart.
 Needs python-gobject and GTK 3.
 """
 import glob
@@ -108,58 +111,106 @@ def has_icon(name):
     except Exception:
         return True          # can't tell: keep the Kenny Glow name
 
-class GpuTray:
-    def __init__(self):
-        self.session = Gio.bus_get_sync(Gio.BusType.SESSION)
-        self.dev, self.name = find_gpu()
-        self.state = None
-        self.tip = None
-        self.name_id = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
-        self.update()
-        self.tip = self.tooltip()
-        node = Gio.DBusNodeInfo.new_for_xml(XML)
-        self.session.register_object(ITEM_PATH, node.interfaces[0], self.on_call, self.on_get, None)
-        Gio.bus_own_name_on_connection(self.session, self.name_id, Gio.BusNameOwnerFlags.NONE, self.on_name, None)
-        GLib.timeout_add(POLL_MS, self.poll)
 
-    # ------------------------------------------------------------------ state
+CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kennyde", "gpu-tray.conf")
+PROFILE_LABEL = {"quiet": "Quiet", "balanced": "Balanced", "performance": "Performance"}
+# the profile icon when the theme has no KennyDE profile art: the standard power-profile names
+PROFILE_FALLBACK = {"quiet": "power-profile-power-saver", "balanced": "power-profile-balanced",
+                    "performance": "power-profile-performance"}
+
+
+def icons_wanted():
+    """"two" (GPU + profile, the default) or "one" (the combined icon), from gpu-tray.conf."""
+    try:
+        for line in open(CONF):
+            k, _, v = line.partition("=")
+            if k.strip() == "icons" and v.strip() in ("one", "two"):
+                return v.strip()
+    except OSError:
+        pass
+    return "two"
+
+
+class State:
+    """What the tray shows: the NVIDIA GPU's power state and the platform profile."""
+    def __init__(self):
+        self.dev, self.name = find_gpu()
+        self.update()
+
     def update(self):
-        self.state = power_state(self.dev) if self.dev else "missing"
+        self.gpu = power_state(self.dev) if self.dev else "missing"
         self.profile = read_profile()
 
-    def icon(self):
-        if self.state == "active":
-            name = "rog-control-center-gpu-active"
-        elif self.state in ("suspended", "suspending", "resuming"):
-            name = "rog-control-center-gpu-sleeping"
-        else:
-            name = "rog-control-center-gpu-off"
+    def gpu_word(self):
+        if not self.dev:
+            return "Not found"
+        return {"active": "Active", "suspended": "Suspended"}.get(self.gpu, self.gpu.capitalize())
+
+    def gpu_kind(self):
+        """nvidia while the card is awake; intel while only the Intel GPU is in use; off: no NVIDIA GPU."""
+        if self.gpu == "active":
+            return "nvidia"
+        if self.gpu in ("suspended", "suspending", "resuming"):
+            return "intel"
+        return "off"
+
+    def combined_icon(self):
+        name = {"nvidia": "rog-control-center-gpu-active", "intel": "rog-control-center-gpu-sleeping"}.get(
+            self.gpu_kind(), "rog-control-center-gpu-off")
         # the performance profile badge (upper left), e.g. ...-gpu-active-performance
-        # (Kenny Glow icons); without them, ROG Control Center's own icon
         for n in ((f"{name}-{self.profile}" if self.profile else name), name):
             if has_icon(n):
                 return n
         return "rog-control-center" if has_icon("rog-control-center") else "video-display"
 
-    def tooltip(self):
-        if not self.dev:
-            return ("GPU", "Not found")
-        st = {"active": "Active", "suspended": "Suspended"}.get(self.state, self.state.capitalize())
-        return (self.name, f"{st} · {self.profile.capitalize()}" if self.profile else st)
+    def gpu_icon(self):
+        n = f"kenny-gpu-{self.gpu_kind()}"
+        return n if has_icon(n) else self.combined_icon()
 
-    def poll(self):
-        old, old_tip = self.icon(), self.tip
-        self.update()
-        self.tip = self.tooltip()
-        if self.icon() != old:
-            self.session.emit_signal(None, ITEM_PATH, "org.kde.StatusNotifierItem", "NewIcon", None)
-        if self.tip != old_tip:
-            self.session.emit_signal(None, ITEM_PATH, "org.kde.StatusNotifierItem", "NewToolTip", None)
-        return True
+    def profile_icon(self):
+        n = f"kenny-profile-{self.profile}"
+        if has_icon(n):
+            return n
+        f = PROFILE_FALLBACK.get(self.profile, "power-profile-balanced")
+        return f if has_icon(f) else f + "-symbolic"
 
-    # ------------------------------------------------------------------ tray item
+    def split_ready(self):
+        """Two icons only when the icon theme draws them (else the combined icon says both)."""
+        return bool(self.profile) and has_icon(f"kenny-gpu-{self.gpu_kind()}") and has_icon(f"kenny-profile-{self.profile}")
+
+
+class TrayItem:
+    """One StatusNotifierItem, on its own bus connection (so one process can show two)."""
+    _n = 0
+
+    def __init__(self, item_id, title, icon, tooltip, activate, menu):
+        TrayItem._n += 1
+        addr = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None)
+        self.conn = Gio.DBusConnection.new_for_address_sync(
+            addr, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+        self.item_id, self.title = item_id, title
+        self.icon_fn, self.tip_fn, self.activate, self.menu_fn = icon, tooltip, activate, menu
+        self.icon, self.tip = icon(), tooltip()
+        self.name_id = f"org.kde.StatusNotifierItem-{os.getpid()}-{TrayItem._n}"
+        node = Gio.DBusNodeInfo.new_for_xml(XML)
+        self.reg = self.conn.register_object(ITEM_PATH, node.interfaces[0], self.on_call, self.on_get, None)
+        Gio.bus_own_name_on_connection(self.conn, self.name_id, Gio.BusNameOwnerFlags.NONE, self.on_name, None)
+
+    def refresh(self):
+        icon, tip = self.icon_fn(), self.tip_fn()
+        if icon != self.icon:
+            self.icon = icon
+            self.conn.emit_signal(None, ITEM_PATH, "org.kde.StatusNotifierItem", "NewIcon", None)
+        if tip != self.tip:
+            self.tip = tip
+            self.conn.emit_signal(None, ITEM_PATH, "org.kde.StatusNotifierItem", "NewToolTip", None)
+
+    def close(self):
+        self.conn.unregister_object(self.reg)
+        self.conn.close_sync(None)
+
     def on_name(self, conn, name):
-        Gio.bus_watch_name_on_connection(self.session, WATCHER, Gio.BusNameWatcherFlags.NONE, self.on_watcher, None)
+        Gio.bus_watch_name_on_connection(self.conn, WATCHER, Gio.BusNameWatcherFlags.NONE, self.on_watcher, None)
 
     def on_watcher(self, conn, name, owner):
         conn.call(WATCHER, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierItem",
@@ -167,15 +218,14 @@ class GpuTray:
 
     def on_get(self, conn, sender, path, iface, prop):
         if prop == "ToolTip":
-            t = self.tip or self.tooltip()
-            return GLib.Variant("(sa(iiay)ss)", (self.icon(), [], t[0], t[1]))
+            return GLib.Variant("(sa(iiay)ss)", (self.icon, [], self.tip[0], self.tip[1]))
         v = {
             "Category": GLib.Variant("s", "Hardware"),
-            "Id": GLib.Variant("s", "kenny-gpu-tray"),
-            "Title": GLib.Variant("s", self.name or "GPU"),
+            "Id": GLib.Variant("s", self.item_id),
+            "Title": GLib.Variant("s", self.title),
             "Status": GLib.Variant("s", "Active"),
             "WindowId": GLib.Variant("i", 0),
-            "IconName": GLib.Variant("s", self.icon()),
+            "IconName": GLib.Variant("s", self.icon),
             "IconThemePath": GLib.Variant("s", ""),
             "IconPixmap": GLib.Variant("a(iiay)", []),
             "OverlayIconName": GLib.Variant("s", ""),
@@ -187,31 +237,92 @@ class GpuTray:
 
     def on_call(self, conn, sender, path, iface, method, params, inv):
         if method == "Activate":
-            open_rogcc()
+            self.activate()
         elif method in ("ContextMenu", "SecondaryActivate"):
             x, y = params.unpack()
-            GLib.idle_add(self.show_menu, x, y)
+            GLib.idle_add(self.menu_fn, x, y)
         inv.return_value(None)
 
+
+class GpuTray:
+    """The GPU (Intel / NVIDIA) and the performance profile: two tray icons when the icon theme
+    draws them (kenny-gpu-*, kenny-profile-*), else one combined icon. gpu-tray.conf: icons = one
+    keeps the single combined icon."""
+    def __init__(self):
+        self.s = State()
+        self.gpu_item = self.profile_item = None
+        self.layout()
+        GLib.timeout_add(POLL_MS, self.poll)
+        Gtk.IconTheme.get_default().connect("changed", lambda *_: self.layout())
+
+    def two(self):
+        return icons_wanted() == "two" and self.s.split_ready()
+
+    def layout(self):
+        two = self.two()
+        if self.gpu_item and getattr(self, "_two", None) == two:
+            return
+        for it in (self.gpu_item, self.profile_item):
+            if it:
+                it.close()
+        self.gpu_item = TrayItem("kenny-gpu-tray", self.s.name or "GPU",
+                                 self.s.gpu_icon if two else self.s.combined_icon,
+                                 self.gpu_tip if two else self.both_tip, open_rogcc, self.show_menu)
+        self.profile_item = TrayItem("kenny-profile-tray", "Performance profile", self.s.profile_icon,
+                                     self.profile_tip, next_profile, self.show_menu) if two else None
+        self._two = two
+
+    def gpu_tip(self):
+        return (self.s.name or "GPU", self.s.gpu_word())
+
+    def both_tip(self):
+        st = self.s.gpu_word()
+        p = PROFILE_LABEL.get(self.s.profile)
+        return (self.s.name or "GPU", f"{st} · {p}" if p else st)
+
+    def profile_tip(self):
+        return ("Performance profile", PROFILE_LABEL.get(self.s.profile, "Unknown"))
+
+    def poll(self):
+        self.s.update()
+        if self.two() != getattr(self, "_two", None):
+            self.layout()
+        for it in (self.gpu_item, self.profile_item):
+            if it:
+                it.refresh()
+        return True
+
     def show_menu(self, x, y):
-        self.update()
+        self.s.update()
         menu = Gtk.Menu()
         it = Gtk.MenuItem(label="Open ROG Control Center")
         it.connect("activate", lambda *_: open_rogcc())
         menu.append(it)
+        if self.s.profile and shutil.which("asusctl"):
+            nx = Gtk.MenuItem(label="Next performance profile")
+            nx.connect("activate", lambda *_: next_profile())
+            menu.append(nx)
         menu.append(Gtk.SeparatorMenuItem())
-        t = self.tooltip()
-        info = Gtk.MenuItem(label=f"{t[0]}: {t[1]}")
-        info.set_sensitive(False)
-        menu.append(info)
+        for text in (f"{self.s.name or 'GPU'}: {self.s.gpu_word()}",
+                     f"Profile: {PROFILE_LABEL.get(self.s.profile, 'Unknown')}"):
+            info = Gtk.MenuItem(label=text)
+            info.set_sensitive(False)
+            menu.append(info)
         menu.append(Gtk.SeparatorMenuItem())
-        q = Gtk.MenuItem(label="Quit GPU tray icon")
+        q = Gtk.MenuItem(label="Quit GPU tray icons")
         q.connect("activate", lambda *_: Gtk.main_quit())
         menu.append(q)
         menu.show_all()
         self.menu = menu  # keep a reference while it's open
         menu.popup(None, None, lambda m, *a: (x, y, True), None, 3, Gtk.get_current_event_time())
         return False
+
+
+def next_profile():
+    """Same as Fn+F5: the next platform profile (asusctl)."""
+    if shutil.which("asusctl"):
+        subprocess.Popen(["asusctl", "profile", "-n"], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def open_rogcc():
