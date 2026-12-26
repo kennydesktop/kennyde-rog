@@ -8,7 +8,8 @@ url="https://github.com/kennydesktop/kennyde-rog"
 license=('GPL-3.0-or-later')
 depends=('kennyde' 'python-gobject' 'gtk3')
 optdepends=('asusctl: Aura lighting and performance profiles (Fn+F4, Fn+F5)'
-            'rog-control-center: opened by the ROG key and the GPU tray')
+            'rog-control-center: opened by the ROG key and the GPU tray (optional)'
+            'power-profiles-daemon: switch profiles from the tray without asusctl')
 makedepends=('git')
 source=("kennyde-rog::git+https://github.com/kennydesktop/kennyde-rog.git#branch=main")
 sha256sums=('SKIP')

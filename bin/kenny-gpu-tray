@@ -11,7 +11,7 @@ and its state, e.g. "RTX 4080: Active".
 Two tray icons when the icon theme draws them: the GPU (kenny-gpu-nvidia / -intel / -off) and the
 performance profile (kenny-profile-quiet / -balanced / -performance); otherwise the one combined
 icon above. ~/.config/kennyde/gpu-tray.conf with "icons = one" keeps the combined icon.
-Left click: the GPU icon opens ROG Control Center, the profile icon moves to the next profile (like
+Left click: the GPU icon opens ROG Control Center if it's installed (it's optional; else the menu), the profile icon moves to the next profile (like
 Fn+F5). Right click: a menu with ROG Control Center, the next profile, the current state, and Quit. One copy at a time; re-registers when the tray comes back after a dock restart.
 Needs python-gobject and GTK 3.
 """
@@ -267,10 +267,17 @@ class GpuTray:
                 it.close()
         self.gpu_item = TrayItem("kenny-gpu-tray", self.s.name or "GPU",
                                  self.s.gpu_icon if two else self.s.combined_icon,
-                                 self.gpu_tip if two else self.both_tip, open_rogcc, self.show_menu)
+                                 self.gpu_tip if two else self.both_tip, self.gpu_click, self.show_menu)
         self.profile_item = TrayItem("kenny-profile-tray", "Performance profile", self.s.profile_icon,
                                      self.profile_tip, next_profile, self.show_menu) if two else None
         self._two = two
+
+    def gpu_click(self):
+        """ROG Control Center if it's installed (it's optional); otherwise the menu."""
+        if shutil.which("rog-control-center"):
+            open_rogcc()
+        else:
+            GLib.idle_add(self.show_menu, 0, 0)
 
     def gpu_tip(self):
         return (self.s.name or "GPU", self.s.gpu_word())
@@ -295,10 +302,11 @@ class GpuTray:
     def show_menu(self, x, y):
         self.s.update()
         menu = Gtk.Menu()
-        it = Gtk.MenuItem(label="Open ROG Control Center")
-        it.connect("activate", lambda *_: open_rogcc())
-        menu.append(it)
-        if self.s.profile and shutil.which("asusctl"):
+        if shutil.which("rog-control-center"):
+            it = Gtk.MenuItem(label="Open ROG Control Center")
+            it.connect("activate", lambda *_: open_rogcc())
+            menu.append(it)
+        if self.s.profile and (shutil.which("asusctl") or shutil.which("powerprofilesctl")):
             nx = Gtk.MenuItem(label="Next performance profile")
             nx.connect("activate", lambda *_: next_profile())
             menu.append(nx)
@@ -319,10 +327,15 @@ class GpuTray:
 
 
 def next_profile():
-    """Same as Fn+F5: the next platform profile (asusctl)."""
+    """Same as Fn+F5: the next platform profile, through asusctl if it's installed, else
+    power-profiles-daemon (powerprofilesctl). Neither is required; without both, nothing happens."""
+    q = dict(start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if shutil.which("asusctl"):
-        subprocess.Popen(["asusctl", "profile", "-n"], start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(["asusctl", "profile", "-n"], **q)
+    elif shutil.which("powerprofilesctl"):
+        order = ["power-saver", "balanced", "performance"]
+        cur = {"quiet": "power-saver", "balanced": "balanced", "performance": "performance"}.get(read_profile(), "balanced")
+        subprocess.Popen(["powerprofilesctl", "set", order[(order.index(cur) + 1) % 3]], **q)
 
 
 def open_rogcc():
