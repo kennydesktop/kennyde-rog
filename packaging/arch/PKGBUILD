@@ -1,6 +1,6 @@
 # Maintainer: Jeff Peterson (snekiepete)
 pkgname=kennyde-rog
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="KennyDE extras for ASUS ROG laptops: GPU tray, ROG key bindings"
 arch=('any')
@@ -16,7 +16,7 @@ sha256sums=('SKIP')
 
 pkgver() {
   cd kennyde-rog
-  printf "0.1.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  printf "%s.r%s.g%s" "$(tr -d '[:space:]' < VERSION)" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 package() {
